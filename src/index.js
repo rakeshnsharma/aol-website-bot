@@ -1,0 +1,107 @@
+const SHEET_URL = "https://docs.google.com/spreadsheets/d/19bSyxU3sX3-Qg6Ut2cAgpQGLGKitZOA-2QvR5YFy_G0/export?format=csv";
+function parseCSV(text) {
+  const rows = [];
+  let row = [], field = "", inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQuotes) {
+      if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
+      else if (c === '"') inQuotes = false;
+      else field += c;
+    } else if (c === '"') inQuotes = true;
+    else if (c === ",") { row.push(field); field = ""; }
+    else if (c === "\n") { row.push(field); rows.push(row); row = []; field = ""; }
+    else if (c !== "\r") field += c;
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
+  const [header, ...data] = rows;
+  return data.map(r => Object.fromEntries(header.map((h, i) => [h, r[i] ?? ""])));
+}
+
+async function getUpcomingBatches() {
+  const res = await fetch(SHEET_URL);
+  const rows = parseCSV(await res.text());
+  const today = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  const lines = [];
+  for (const r of rows) {
+    if (r["Programme"] === "Announcement" || !r["Programme"]) continue;
+    const start = r["Part 1 from"];
+    const status = start && start < today
+      ? `already started on ${start}, in progress`
+      : `starts ${start || "dates to be announced"}`;
+    lines.push(`${r["Programme"]} - ${r["Level"]} (${r["Format"]}): ${status}, ` +
+      `${r["Part 1 time from"]} to ${r["Part 1 time to"]}, contribution Rs ${r["Contribution (Rs)"]}, ` +
+      `batch full: ${r["Batch full"]}, register: ${r["Registration link"]}`);
+  }
+  return lines.join("\n");
+}
+
+const TOOLS = [
+  {
+    type: "function",
+    function: {
+      name: "get_upcoming_batches",
+      description: "Get current and upcoming batches: dates, timings, fees, whether the batch is full, and registration links. Use for ANY question about dates, timings, fees, availability or registering.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+];
+
+async function callOpenAI(env, messages) {
+  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${env.OPENAI_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ model: "gpt-4o-mini", messages, tools: TOOLS }),
+  });
+  const data = await res.json();
+  return data.choices[0].message;
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === "/batches") {
+      return new Response(await getUpcomingBatches());
+    }
+
+    if (request.method !== "POST") {
+      return new Response("Namaste! The AoL bot is running.");
+    }
+
+    const { message } = await request.json();
+
+        const today = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+
+    const messages = [
+      {
+        role: "system",
+        content: `You are a warm, brief assistant for Art of Living Nandini Layout, Bengaluru. Today is ${today}.
+Rules:
+- For ANY question about dates, timings, fees, availability or registering, ALWAYS call get_upcoming_batches first. Never guess.
+- If a batch has already started, say it is in progress and new joiners must wait for the next batch.
+- When someone wants to register, give the registration link from the tool result.
+- Never offer to do anything you cannot do with your tools.`,
+      },
+      { role: "user", content: message },
+    ];
+
+    for (let step = 0; step < 3; step++) {
+      const reply = await callOpenAI(env, messages);
+      if (!reply.tool_calls) {
+        return Response.json({ answer: reply.content });
+      }
+      messages.push(reply);
+      for (const call of reply.tool_calls) {
+        let result = "Unknown tool";
+        if (call.function.name === "get_upcoming_batches") {
+          result = await getUpcomingBatches();
+        }
+        messages.push({ role: "tool", tool_call_id: call.id, content: result });
+      }
+    }
+    return Response.json({ answer: "Sorry, I couldn't answer that. Please WhatsApp us on 82172 30752." });
+  },
+};
