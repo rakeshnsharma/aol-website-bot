@@ -40,6 +40,22 @@ function contactRakesh(reason) {
   return `WhatsApp Rakesh on 82172 30752: https://wa.me/918217230752 (reason: ${reason})`;
 }
 
+// HARD GUARDRAIL: every link and every amount must come from the sheet
+function stickToSheet(answer, sheetText) {
+  const links = answer.match(/https?:\/\/[^\s)\]"'<>]+/g) || [];
+  for (let link of links) {
+    link = link.replace(/[.,]+$/, "");
+    if (link.startsWith("https://wa.me/918217230752")) continue;
+    if (!sheetText.includes(link)) return false;
+  }
+  const amounts = answer.match(/(?:Rs\.?|₹)\s?[\d,]+/g) || [];
+  for (const a of amounts) {
+    const n = a.replace(/[^\d]/g, "");
+    if (!sheetText.includes(`Rs ${n}`)) return false;
+  }
+  return true;
+}
+
 const TOOLS = [
   {
     type: "function",
@@ -110,6 +126,10 @@ Rules:
     for (let step = 0; step < 3; step++) {
       const reply = await callOpenAI(env, messages);
       if (!reply.tool_calls) {
+        const sheet = await getUpcomingBatches();
+        if (!stickToSheet(reply.content || "", sheet)) {
+          return Response.json({ answer: "Please WhatsApp Rakesh on 82172 30752 for the correct details: https://wa.me/918217230752" });
+        }
         return Response.json({ answer: reply.content });
       }
       messages.push(reply);
