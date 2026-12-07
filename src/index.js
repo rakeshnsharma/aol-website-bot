@@ -101,7 +101,7 @@ Rules:
 - If a batch has already started, say it is in progress and new joiners must wait for the next batch.
 - When someone wants to register, give the registration link from the tool result.
 - Never offer to do anything you cannot do with your tools.
-- If a batch is in progress or full, or you cannot answer, call contact_rakesh so the visitor can WhatsApp Rakesh.`,
+- If a batch is in progress or full, or you cannot answer, call contact_rakesh and put the WhatsApp link directly in your answer. Never ask "would you like his number?" - just give it.`,
       },
       { role: "user", content: message },
     ];
