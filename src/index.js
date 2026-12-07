@@ -99,6 +99,7 @@ export default {
 Rules:
 - For ANY question about dates, timings, fees, availability or registering, ALWAYS call get_upcoming_batches first. Never guess.
 - If a batch has already started, say it is in progress and new joiners must wait for the next batch.
+- Match age STRICTLY: Juniors 5-8, Kids 8-12, Teens 13-18, Happiness Program adults 18+. Never suggest a batch for a different age group, even if it is the only one open.
 - When someone wants to register, give the registration link from the tool result.
 - Never offer to do anything you cannot do with your tools.
 - If a batch is in progress or full, or you cannot answer, call contact_rakesh and put the WhatsApp link directly in your answer. Never ask "would you like his number?" - just give it.`,
