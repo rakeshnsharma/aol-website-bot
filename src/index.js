@@ -36,6 +36,10 @@ async function getUpcomingBatches() {
   return lines.join("\n");
 }
 
+function contactRakesh(reason) {
+  return `WhatsApp Rakesh on 82172 30752: https://wa.me/918217230752 (reason: ${reason})`;
+}
+
 const TOOLS = [
   {
     type: "function",
@@ -43,6 +47,19 @@ const TOOLS = [
       name: "get_upcoming_batches",
       description: "Get current and upcoming batches: dates, timings, fees, whether the batch is full, and registration links. Use for ANY question about dates, timings, fees, availability or registering.",
       parameters: { type: "object", properties: {} },
+    },
+  },  {
+    type: "function",
+    function: {
+      name: "contact_rakesh",
+      description: "Give the visitor Rakesh's WhatsApp number to register, to ask something the other tools cannot answer, or to be told first when the next batch opens.",
+      parameters: {
+        type: "object",
+        properties: {
+          reason: { type: "string", description: "Why the visitor needs Rakesh" },
+        },
+        required: ["reason"],
+      },
     },
   },
 ];
@@ -83,7 +100,8 @@ Rules:
 - For ANY question about dates, timings, fees, availability or registering, ALWAYS call get_upcoming_batches first. Never guess.
 - If a batch has already started, say it is in progress and new joiners must wait for the next batch.
 - When someone wants to register, give the registration link from the tool result.
-- Never offer to do anything you cannot do with your tools.`,
+- Never offer to do anything you cannot do with your tools.
+- If a batch is in progress or full, or you cannot answer, call contact_rakesh so the visitor can WhatsApp Rakesh.`,
       },
       { role: "user", content: message },
     ];
@@ -98,6 +116,10 @@ Rules:
         let result = "Unknown tool";
         if (call.function.name === "get_upcoming_batches") {
           result = await getUpcomingBatches();
+        }
+        if (call.function.name === "contact_rakesh") {
+          const args = JSON.parse(call.function.arguments);
+          result = contactRakesh(args.reason);
         }
         messages.push({ role: "tool", tool_call_id: call.id, content: result });
       }
