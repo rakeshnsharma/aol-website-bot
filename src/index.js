@@ -18,13 +18,25 @@ function parseCSV(text) {
   return data.map(r => Object.fromEntries(header.map((h, i) => [h, r[i] ?? ""])));
 }
 
-async function getUpcomingBatches() {
+// Age range from the sheet text, e.g. "Juniors(5-8years)" -> [5,8], "Adults-18+ years" -> [18,120]
+function ageRange(text) {
+  const m = text.match(/(\d+)\s*-\s*(\d+)/);
+  if (m) return [Number(m[1]), Number(m[2])];
+  const plus = text.match(/(\d+)\s*\+/);
+  if (plus) return [Number(plus[1]), 120];
+  return null;
+}
+
+// age = undefined -> all batches (for /batches). age = number -> ONLY batches for that age.
+async function getUpcomingBatches(age) {
   const res = await fetch(SHEET_URL);
   const rows = parseCSV(await res.text());
   const today = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
   const lines = [];
   for (const r of rows) {
     if (r["Programme"] === "Announcement" || !r["Programme"]) continue;
+    const range = ageRange(`${r["Programme"]} ${r["Level"]}`);
+    if (age !== undefined && range && (age < range[0] || age > range[1])) continue; // HARD age filter
     const start = r["Part 1 from"];
     const status = start && start < today
       ? `already started on ${start}, in progress`
@@ -32,6 +44,9 @@ async function getUpcomingBatches() {
     lines.push(`${r["Programme"]} - ${r["Level"]} (${r["Format"]}): ${status}, ` +
       `${r["Part 1 time from"]} to ${r["Part 1 time to"]}, contribution Rs ${r["Contribution (Rs)"]}, ` +
       `batch full: ${r["Batch full"]}, register: ${r["Registration link"]}`);
+  }
+  if (age !== undefined && lines.length === 0) {
+    return `No batch is open for age ${age} right now. Call contact_rakesh so they hear first when the next one opens.`;
   }
   return lines.join("\n");
 }
@@ -68,7 +83,13 @@ const TOOLS = [
     function: {
       name: "get_upcoming_batches",
       description: "Get current and upcoming batches: dates, timings, fees, whether the batch is full, and registration links. Use for ANY question about dates, timings, fees, availability or registering.",
-      parameters: { type: "object", properties: {} },
+      parameters: {
+        type: "object",
+        properties: {
+          age: { type: "integer", description: "Age of the person who will attend. Use 25 for an adult or the Happiness Program. If you do not know the age, ASK the visitor first - do not guess." },
+        },
+        required: ["age"],
+      },
     },
   },  {
     type: "function",
@@ -158,7 +179,7 @@ export default {
 Rules:
 - For ANY question about dates, timings, fees, availability or registering, ALWAYS call get_upcoming_batches first. Never guess.
 - If a batch has already started, say it is in progress and new joiners must wait for the next batch.
-- Match age STRICTLY: Juniors 5-8, Kids 8-12, Teens 13-18, Happiness Program adults 18+. Never suggest a batch for a different age group, even if it is the only one open.
+- You need the age of the person attending before calling get_upcoming_batches. If you don't know it, ask "How old is your child?" (or whether it is for an adult). Only talk about batches the tool returned for that age.
 - When someone wants to register, give the registration link from the tool result.
 - Never offer to do anything you cannot do with your tools.
 - If a batch is in progress or full, or you cannot answer, call contact_rakesh and put the WhatsApp link directly in your answer. Never ask "would you like his number?" - just give it.
@@ -176,11 +197,11 @@ How to talk:
     ];
 
     let retried = false;
+    let toolText = ""; // everything the tools returned in THIS chat - the guard checks against this
     for (let step = 0; step < 4; step++) {
       const reply = await callOpenAI(env, messages);
       if (!reply.tool_calls) {
-        const sheet = await getUpcomingBatches();
-        const bad = stickToSheet(reply.content || "", sheet);
+        const bad = stickToSheet(reply.content || "", toolText);
         if (bad && !retried) {
           // one chance to self-correct: tell the model exactly what was wrong
           console.log("GUARD RETRY:", bad, "| answer was:", reply.content);
@@ -199,12 +220,17 @@ How to talk:
       for (const call of reply.tool_calls) {
         let result = "Unknown tool";
         if (call.function.name === "get_upcoming_batches") {
-          result = await getUpcomingBatches();
+          const args = JSON.parse(call.function.arguments || "{}");
+          const age = Number(args.age);
+          result = Number.isInteger(age) && age > 0 && age < 120
+            ? await getUpcomingBatches(age)
+            : "Ask the visitor the age of the person who will attend before giving any batch details.";
         }
         if (call.function.name === "contact_rakesh") {
           const args = JSON.parse(call.function.arguments);
           result = contactRakesh(args.reason);
         }
+        toolText += result + "\n";
         messages.push({ role: "tool", tool_call_id: call.id, content: result });
       }
     }
