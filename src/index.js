@@ -46,14 +46,20 @@ function stickToSheet(answer, sheetText) {
   for (let link of links) {
     link = link.replace(/[.,]+$/, "");
     if (link.startsWith("https://wa.me/918217230752")) continue;
-    if (!sheetText.includes(link)) return false;
+    if (!sheetText.includes(link)) return link;
   }
   const amounts = answer.match(/(?:Rs\.?|₹)\s?[\d,]+/g) || [];
   for (const a of amounts) {
     const n = a.replace(/[^\d]/g, "");
-    if (!sheetText.includes(`Rs ${n}`)) return false;
+    if (!sheetText.includes(`Rs ${n}`)) return a;
   }
-  return true;
+  // any phone number must be Rakesh's (links removed first so form IDs don't count)
+  const text = answer.replace(/https?:\/\/\S+/g, "").replace(/(\d)[\s-](?=\d)/g, "$1");
+  const phones = text.match(/\d{10,12}/g) || [];
+  for (const ph of phones) {
+    if (!ph.endsWith("8217230752")) return ph;
+  }
+  return null; // null = everything came from the sheet
 }
 
 const TOOLS = [
@@ -123,12 +129,23 @@ Rules:
       { role: "user", content: message },
     ];
 
-    for (let step = 0; step < 3; step++) {
+    let retried = false;
+    for (let step = 0; step < 4; step++) {
       const reply = await callOpenAI(env, messages);
       if (!reply.tool_calls) {
         const sheet = await getUpcomingBatches();
-        if (!stickToSheet(reply.content || "", sheet)) {
-          return Response.json({ answer: "Please WhatsApp Rakesh on 82172 30752 for the correct details: https://wa.me/918217230752" });
+        const bad = stickToSheet(reply.content || "", sheet);
+        if (bad && !retried) {
+          // one chance to self-correct: tell the model exactly what was wrong
+          console.log("GUARD RETRY:", bad, "| answer was:", reply.content);
+          retried = true;
+          messages.push(reply);
+          messages.push({ role: "user", content: `[System check] Your answer contained "${bad}", which is NOT in the tool results. Rewrite it using ONLY links, phone numbers and fees that appear in tool results. For contacting Rakesh, call contact_rakesh. Do not mention this check.` });
+          continue;
+        }
+        if (bad) {
+          console.log("GUARD BLOCKED:", bad, "| answer was:", reply.content);
+          return Response.json({ answer: "Please WhatsApp Rakesh on 82172 30752 for the correct details: https://wa.me/918217230752", blocked: bad });
         }
         return Response.json({ answer: reply.content });
       }
