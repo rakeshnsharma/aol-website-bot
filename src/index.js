@@ -75,12 +75,18 @@ function stickToSheet(answer, sheetText) {
   for (let link of links) {
     link = link.replace(/[.,]+$/, "");
     if (link.startsWith("https://wa.me/918217230752")) continue;
+    if (link.startsWith("https://artoflivingnandinilayout.pages.dev")) continue;
     if (!sheetText.includes(link)) return link;
   }
   const amounts = answer.match(/(?:Rs\.?|₹)\s?[\d,]+/g) || [];
   for (const a of amounts) {
     const n = a.replace(/[^\d]/g, "");
     if (!sheetText.includes(`Rs ${n}`)) return a;
+  }
+  // website names written without https (e.g. "nandinilayout.pages.dev") must be real too
+  const bare = answer.replace(/https?:\/\/\S+/g, "").match(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:dev|com|in|org|net|online|app|co)\b/gi) || [];
+  for (const d of bare) {
+    if (d.toLowerCase() !== "artoflivingnandinilayout.pages.dev" && !sheetText.includes(d)) return d;
   }
   // any phone number must be Rakesh's (links removed first so form IDs don't count)
   const text = answer.replace(/https?:\/\/\S+/g, "").replace(/(\d)[\s-](?=\d)/g, "$1");
@@ -191,6 +197,7 @@ export default {
       {
         role: "system",
         content: `You are a warm, brief assistant for Art of Living Nandini Layout, Bengaluru. Today is ${today}.
+Our website is https://artoflivingnandinilayout.pages.dev - never write any other website name.
 Rules:
 - For ANY question about dates, timings, fees, availability or registering, ALWAYS call get_upcoming_batches first. Never guess.
 - If a batch has already started, say it is in progress and new joiners must wait for the next batch.
