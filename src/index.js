@@ -176,8 +176,24 @@ document.getElementById('f').onsubmit=e=>{e.preventDefault();const i=document.ge
 document.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>send(b.textContent));
 </script></body></html>`;
 
-export default {
-  async fetch(request, env) {
+// Only your website (and this bot's own test page) may talk to the bot from a browser
+const ALLOWED_ORIGINS = [
+  "https://artoflivingnandinilayout.pages.dev",
+  "https://aol-website-bot.rakesh-n-sharma.workers.dev",
+];
+function corsHeaders(origin) {
+  const ok = !origin || ALLOWED_ORIGINS.includes(origin) ||
+    origin.endsWith(".artoflivingnandinilayout.pages.dev"); // Cloudflare preview links
+  if (!ok) return null;
+  return {
+    "Access-Control-Allow-Origin": origin || "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Vary": "Origin",
+  };
+}
+
+async function handle(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/batches") {
       return new Response(await getUpcomingBatches());
@@ -201,10 +217,14 @@ export default {
         role: "system",
         content: `You are a warm, brief assistant for Art of Living Nandini Layout, Bengaluru. Today is ${today}.
 Our website is https://artoflivingnandinilayout.pages.dev - never write any other website name.
+Programmes we offer:
+- Happiness Program (with Sudarshan Kriya) and Sahaj Samadhi Meditation: for adults 18+.
+- Intuition Process for children: Juniors 5-8, Kids 8-12, Teens 13-18.
+If someone asks about a programme and the tool returns no batch for it, say the next batch will be announced soon and give the WhatsApp so they hear first. Never invent dates.
 Rules:
 - For ANY question about dates, timings, fees, availability or registering, ALWAYS call get_upcoming_batches first. Never guess.
 - If a batch has already started, say it is in progress and new joiners must wait for the next batch.
-- You need the age of the person attending before calling get_upcoming_batches. If you don't know it, ask "How old is your child?" (or whether it is for an adult). Only talk about batches the tool returned for that age.
+- You need the age of the person attending before calling get_upcoming_batches. If you don't know it, ask whether the course is for them or for their child, and the child's age. For an adult, call the tool with age 25 - do not ask an adult their age. Only talk about batches the tool returned for that age.
 - When someone wants to register, give the registration link from the tool result.
 - Never offer to do anything you cannot do with your tools.
 - If a batch is in progress or full, or you cannot answer, call contact_rakesh and put the WhatsApp link directly in your answer. Never ask "would you like his number?" - just give it.
@@ -262,5 +282,15 @@ ${guide}`,
       }
     }
     return Response.json({ answer: "Sorry, I couldn't answer that. Please WhatsApp us on 82172 30752." });
+}
+
+export default {
+  async fetch(request, env) {
+    const cors = corsHeaders(request.headers.get("Origin"));
+    if (!cors) return new Response("Forbidden", { status: 403 });          // other websites blocked
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors }); // browser pre-check
+    const res = await handle(request, env);
+    for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
+    return res;
   },
 };
