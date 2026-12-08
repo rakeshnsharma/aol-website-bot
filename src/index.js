@@ -51,6 +51,20 @@ async function getUpcomingBatches(age) {
   return lines.join("\n");
 }
 
+// Rakesh's "Bot guide" tab: how to answer common questions. Edit the sheet, no deploy needed.
+const GUIDE_URL = "https://docs.google.com/spreadsheets/d/19bSyxU3sX3-Qg6Ut2cAgpQGLGKitZOA-2QvR5YFy_G0/export?format=csv&gid=2035743689";
+async function getBotGuide() {
+  try {
+    const rows = parseCSV(await (await fetch(GUIDE_URL)).text());
+    return rows
+      .filter(r => (r["How the bot should answer"] || "").trim())
+      .map(r => `- ${r["Topic"]}: when a parent asks "${r["When a parent asks"]}" -> ${r["How the bot should answer"]}`)
+      .join("\n");
+  } catch (e) {
+    return ""; // if the sheet can't be read, the bot still works without the guide
+  }
+}
+
 function contactRakesh(reason) {
   return `WhatsApp Rakesh on 82172 30752: https://wa.me/918217230752 (reason: ${reason})`;
 }
@@ -171,6 +185,7 @@ export default {
       .map(m => ({ role: m.role, content: m.content.slice(0, 1000) }));
 
         const today = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+    const guide = await getBotGuide();
 
     const messages = [
       {
@@ -190,14 +205,16 @@ How to talk:
 - Answer only what was asked. If you need the child's age to help, just ask: "How old is your child?"
 - Use the parent's own words (son/daughter, name) naturally. At most one emoji.
 - Say "Namaste 🙏" only if this is the first message of the chat.
-- If someone asks whether you are a real person, say honestly that you are the centre's chat assistant and Rakesh is on WhatsApp.`,
+- If someone asks whether you are a real person, say honestly that you are the centre's chat assistant and Rakesh is on WhatsApp.
+Rakesh's answering guide (follow it for these topics; it never overrides the rules about ages, batches, links and phone numbers):
+${guide}`,
       },
       ...past,
       { role: "user", content: message },
     ];
 
     let retried = false;
-    let toolText = ""; // everything the tools returned in THIS chat - the guard checks against this
+    let toolText = guide + "\n"; // everything the tools returned in THIS chat - the guard checks against this
     for (let step = 0; step < 4; step++) {
       const reply = await callOpenAI(env, messages);
       if (!reply.tool_calls) {
