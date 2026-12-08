@@ -86,7 +86,10 @@ function stickToSheet(answer, sheetText) {
   // website names written without https (e.g. "nandinilayout.pages.dev") must be real too
   const bare = answer.replace(/https?:\/\/\S+/g, "").match(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:dev|com|in|org|net|online|app|co)\b/gi) || [];
   for (const d of bare) {
-    if (d.toLowerCase() !== "artoflivingnandinilayout.pages.dev" && !sheetText.includes(d)) return d;
+    // whole-word match, so "nandinilayout.pages.dev" does NOT pass just because "artoflivingnandinilayout.pages.dev" exists
+    const esc = d.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const known = new RegExp(`(^|[^a-z0-9-])${esc}($|[^a-z0-9-])`, "i");
+    if (d.toLowerCase() !== "artoflivingnandinilayout.pages.dev" && !known.test(sheetText)) return d;
   }
   // any phone number must be Rakesh's (links removed first so form IDs don't count)
   const text = answer.replace(/https?:\/\/\S+/g, "").replace(/(\d)[\s-](?=\d)/g, "$1");
